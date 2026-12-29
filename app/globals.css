@@ -1,8 +1,24 @@
 @import "tailwindcss";
 
+/* Every `dark:` utility resolves through here. Three states, not two: no
+   data-theme attribute means "follow the system", which is what the app did
+   before the switch existed and stays the default. An explicit choice wins in
+   both directions — the :not() guard lets a light stamp beat an OS set to dark. */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+  &:where(:root[data-theme="dark"], :root[data-theme="dark"] *) {
+    @slot;
+  }
+}
+
 :root {
   --background: #ffffff;
   --foreground: #171717;
+  color-scheme: light;
 }
 
 @theme inline {
@@ -13,14 +29,101 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --background: #0a0a0a;
     --foreground: #ededed;
+    color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --background: #0a0a0a;
+  --foreground: #ededed;
+  color-scheme: dark;
+}
+
+/* Which icon the single theme switch shows is decided here, off the same
+   attribute the inline script sets, rather than by React state. That keeps it
+   correct before React has loaded and avoids a hydration mismatch — the server
+   cannot know what is stored in the browser.
+
+   Both spans are in the DOM and one is display:none, so the hidden label is not
+   announced by screen readers either. Order matters: the explicit [data-theme]
+   rules come last because they have the same specificity as the media-query
+   ones and must win when a light choice is made on an OS set to dark. */
+.theme-when-light {
+  display: inline;
+}
+.theme-when-dark {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme-when-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .theme-when-dark {
+    display: inline;
+  }
+}
+:root[data-theme="light"] .theme-when-light {
+  display: inline;
+}
+:root[data-theme="light"] .theme-when-dark {
+  display: none;
+}
+:root[data-theme="dark"] .theme-when-light {
+  display: none;
+}
+:root[data-theme="dark"] .theme-when-dark {
+  display: inline;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Chart tokens. Roles, not raw hex, so light/dark swap in one place. Values are
+   the validated reference palette: one sequential blue ramp for magnitude, plus
+   recessive chrome. Only one data hue is used, so no categorical set is in play. */
+.viz {
+  color-scheme: light;
+  --viz-surface: #fcfcfb;
+  --viz-ink: #0b0b0b;
+  --viz-ink-2: #52514e;
+  --viz-muted: #898781;
+  --viz-grid: #e1e0d9;
+  --viz-axis: #c3c2b7;
+  --viz-series: #2a78d6;
+  --viz-warn: #fab219;
+  --viz-s100: #cde2fb;
+  --viz-s250: #86b6ef;
+  --viz-s400: #3987e5;
+  --viz-s550: #1c5cab;
+  --viz-s700: #0d366b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz {
+    color-scheme: dark;
+    --viz-surface: #1a1a19;
+    --viz-ink: #ffffff;
+    --viz-ink-2: #c3c2b7;
+    --viz-muted: #898781;
+    --viz-grid: #2c2c2a;
+    --viz-axis: #383835;
+    --viz-series: #3987e5;
+  }
+}
+
+:root[data-theme="dark"] .viz {
+  color-scheme: dark;
+  --viz-surface: #1a1a19;
+  --viz-ink: #ffffff;
+  --viz-ink-2: #c3c2b7;
+  --viz-muted: #898781;
+  --viz-grid: #2c2c2a;
+  --viz-axis: #383835;
+  --viz-series: #3987e5;
 }

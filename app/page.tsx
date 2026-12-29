@@ -1,69 +1,183 @@
-import Image from "next/image";
+'use client'
 
-export default function Home() {
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import ClockBanner from '@/components/ClockBanner'
+import EditUserDialog from '@/components/EditUserDialog'
+import Filters from '@/components/Filters'
+import StatsBar from '@/components/StatsBar'
+import ThemeToggle from '@/components/ThemeToggle'
+import UsersTable from '@/components/UsersTable'
+import type { Stats, UserRow } from '@/lib/types'
+
+const EMPTY_FILTERS = {
+  q: '',
+  from: '',
+  to: '',
+  role: '',
+  named: '',
+  activity: '',
+  sort: 'user_id',
+  dir: 'asc' as 'asc' | 'desc',
+}
+
+export type FilterState = typeof EMPTY_FILTERS
+
+export default function Page() {
+  const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS)
+  const [users, setUsers] = useState<UserRow[]>([])
+  const [stats, setStats] = useState<Stats | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [syncing, setSyncing] = useState(false)
+  const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const [editing, setEditing] = useState<UserRow | null>(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    try {
+      const qs = new URLSearchParams(
+        Object.entries(filters).filter(([, v]) => v !== '') as [string, string][],
+      )
+      const res = await fetch(`/api/users?${qs}`)
+      const json = await res.json()
+      setUsers(json.users)
+      setStats(json.stats)
+    } catch {
+      setToast({ kind: 'err', text: 'Could not load users from the local cache.' })
+    } finally {
+      setLoading(false)
+    }
+  }, [filters])
+
+  useEffect(() => {
+    const t = setTimeout(load, 200) // debounce the search box
+    return () => clearTimeout(t)
+  }, [load])
+
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 6000)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  const sync = async () => {
+    setSyncing(true)
+    setToast({ kind: 'ok', text: 'Syncing from device — a full attendance pull takes ~15s…' })
+    try {
+      const res = await fetch('/api/sync', { method: 'POST' })
+      const json = await res.json()
+      if (!json.ok) throw new Error(json.error)
+      const parts = [
+        `Synced ${json.users} users and ${json.punches} punches`,
+        `(${json.newUsers} new users, ${json.newPunches} new punches)`,
+        `in ${(json.ms / 1000).toFixed(1)}s.`,
+      ]
+      if (json.clockSet) {
+        const h = Math.abs(json.driftSeconds / 3600)
+        parts.push(
+          `Device clock was ${h >= 1 ? `${h.toFixed(1)}h` : `${Math.round(Math.abs(json.driftSeconds) / 60)} min`} off and has been corrected.`,
+        )
+      }
+      if (json.correctedPunches > 0) {
+        parts.push(`${json.correctedPunches} punch(es) recorded since the last sync were adjusted for that drift.`)
+      }
+      if (json.driftTooLarge) {
+        parts.push('The reported drift was too large to be real, so no timestamps were adjusted.')
+      }
+      // A clock problem is reported even though the punches imported fine —
+      // silently skipping it is what let a corrupt reading through before.
+      if (json.clockError) {
+        setToast({ kind: 'err', text: `${parts.join(' ')} Clock not updated: ${json.clockError}` })
+      } else {
+        setToast({ kind: 'ok', text: parts.join(' ') })
+      }
+      await load()
+    } catch (err) {
+      setToast({ kind: 'err', text: `Sync failed: ${err instanceof Error ? err.message : String(err)}` })
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  const unnamedShown = useMemo(
+    () => users.filter((u) => !u.full_name.trim() && !u.device_name.trim()).length,
+    [users],
+  )
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <div className="mx-auto max-w-7xl px-6 py-8">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Fingerprint scanner users</h1>
+          <p className="mt-1 text-sm text-neutral-500">
+            ZKTeco scanner · reading from local cache
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <button
+            onClick={sync}
+            disabled={syncing}
+            className="inline-flex items-center gap-2 rounded-lg bg-neutral-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-neutral-700 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            {syncing && (
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+            )}
+            {syncing ? 'Syncing…' : 'Sync from device'}
+          </button>
         </div>
-      </main>
+      </header>
+
+      <ClockBanner stats={stats} onFixed={load} />
+
+      <StatsBar stats={stats} />
+
+      {toast && (
+        <div
+          className={`mb-4 rounded-lg border px-4 py-3 text-sm ${
+            toast.kind === 'ok'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
+              : 'border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200'
+          }`}
+        >
+          {toast.text}
+        </div>
+      )}
+
+      <Filters
+        filters={filters}
+        onChange={setFilters}
+        onReset={() => setFilters(EMPTY_FILTERS)}
+        count={users.length}
+        unnamed={unnamedShown}
+      />
+
+      <UsersTable
+        users={users}
+        loading={loading}
+        sort={filters.sort}
+        dir={filters.dir}
+        onSort={(col) =>
+          setFilters((f) => ({
+            ...f,
+            sort: col,
+            dir: f.sort === col && f.dir === 'asc' ? 'desc' : 'asc',
+          }))
+        }
+        onEdit={setEditing}
+        dateScoped={Boolean(filters.from || filters.to)}
+      />
+
+      {editing && (
+        <EditUserDialog
+          user={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(msg, kind) => {
+            setEditing(null)
+            setToast({ kind, text: msg })
+            load()
+          }}
+        />
+      )}
     </div>
-  );
+  )
 }
